@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f766e">
+<title>Controle de Combustível</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Combustível">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--tx:#14202b;--mut:#64748b;--pri:#0f766e;--pri2:#ccfbf1;--bd:#e2e8f0;--red:#dc2626;
+--gas:#ea580c;--eta:#16a34a;--ele:#2563eb}
+@media(prefers-color-scheme:dark){:root{--bg:#0d1319;--card:#17212b;--tx:#e6edf3;--mut:#8b9bab;--pri:#2dd4bf;--pri2:#0f3d3a;--bd:#263544}}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--tx);padding-bottom:76px}
+header{background:var(--pri);color:#fff;padding:12px 16px;padding-top:max(12px,env(safe-area-inset-top));display:flex;align-items:center;justify-content:space-between;gap:10px}
+header b{font-size:17px;white-space:nowrap}
+header select{width:auto;max-width:55%;padding:8px;font-size:14px;font-weight:600}
+@media(prefers-color-scheme:dark){header{color:#06201e}}
+main{max-width:640px;margin:0 auto;padding:12px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+h2{font-size:16px;margin:0 0 10px}
+label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}
+input,select,textarea,button{font:inherit;color:var(--tx)}
+input,select,textarea{width:100%;padding:11px;border:1px solid var(--bd);border-radius:10px;background:var(--bg)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn{background:var(--pri);color:#fff;border:0;border-radius:10px;padding:12px 16px;font-weight:600;cursor:pointer;width:100%;margin-top:14px}
+@media(prefers-color-scheme:dark){.btn{color:#06201e}}
+.btn.sec{background:transparent;color:var(--pri);border:1px solid var(--pri)}
+.btn.sm{width:auto;padding:6px 10px;margin:0;font-size:13px}
+.fuels{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px}
+.fuels button{padding:12px 4px;border:2px solid var(--bd);background:var(--bg);border-radius:10px;cursor:pointer;font-weight:600}
+.fuels button.on{border-color:var(--pri);background:var(--pri2)}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--bd);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;padding:10px 0;border:0;background:none;font-size:11px;color:var(--mut);cursor:pointer}
+nav button.on{color:var(--pri);font-weight:700}
+nav button span{display:block;font-size:20px}
+.hide{display:none}
+.cal-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.cal-h button{background:none;border:1px solid var(--bd);border-radius:8px;padding:6px 12px;cursor:pointer;font-size:16px;color:var(--tx)}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.dow{font-size:11px;color:var(--mut);text-align:center}
+.day{aspect-ratio:1/1.1;border:1px solid var(--bd);border-radius:8px;padding:3px;font-size:12px;cursor:pointer;background:var(--bg);display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}
+.day.has{background:var(--pri2)}
+.day.sel{outline:2px solid var(--pri)}
+.day.today b{color:var(--pri)}
+.day small{font-size:10px;font-weight:700;line-height:1.1}
+.day.off{visibility:hidden}
+.item{display:flex;justify-content:space-between;gap:8px;padding:10px 0;border-top:1px solid var(--bd);font-size:14px}
+.item:first-of-type{border-top:0}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;color:#fff}
+.mut{color:var(--mut);font-size:12px}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kpi{background:var(--bg);border-radius:10px;padding:10px}
+.kpi b{display:block;font-size:18px}
+.kpi span{font-size:11px;color:var(--mut)}
+.bar{height:10px;border-radius:5px;background:var(--bd);overflow:hidden;margin:4px 0 10px}
+.bar i{display:block;height:100%}
+.tip{background:var(--pri2);border-radius:10px;padding:10px;font-size:13px;margin-top:8px}
+.actions{display:flex;gap:6px;margin-top:6px}
+.lvl{background:var(--pri2);border-radius:10px;padding:10px;margin-top:10px}
+.lvl .res{font-size:14px;font-weight:600;margin-top:8px;min-height:18px}
+.warn{color:var(--red);font-size:12px;margin-top:4px}
+.vcar{padding:10px 0;border-top:1px solid var(--bd)}
+.vcar:first-of-type{border-top:0}
+</style>
+</head>
+<body>
+<header>
+ <b>⛽ Combustível</b>
+ <select id="vsel" aria-label="Veículo"></select>
+</header>
+<main>
+
+<!-- REGISTRAR -->
+<section id="v-add">
+ <div class="card">
+  <h2 id="formTitle">Novo abastecimento / recarga</h2>
+  <label>Veículo</label>
+  <select id="fv"></select>
+  <label>Combustível</label>
+  <div class="fuels" id="fuelBtns"></div>
+  <label>Data</label>
+  <input type="date" id="date">
+  <div class="mut" id="capHint" style="margin-top:8px"></div>
+
+  <label>Como informar a quantidade?</label>
+  <select id="mode">
+   <option value="qty">Quantidade direta (L / kWh)</option>
+   <option value="lvl">Pelo nível do tanque / bateria (%)</option>
+  </select>
+  <div class="lvl hide" id="lvlBox">
+   <div class="row">
+    <div><label style="margin-top:0" id="lblLb">Nível antes (%)</label><input type="number" id="lb" inputmode="decimal" min="0" max="100" placeholder="ex.: 20"></div>
+    <div><label style="margin-top:0" id="lblLa">Nível depois (%)</label><input type="number" id="la" inputmode="decimal" min="0" max="100" placeholder="ex.: 80"></div>
+   </div>
+   <div class="res" id="lvlRes"></div>
+  </div>
+
+  <div class="row">
+   <div><label id="lblQty">Quantidade (L)</label><input type="number" id="qty" inputmode="decimal" step="0.01" min="0"></div>
+   <div><label id="lblPrice">Preço por litro (R$)</label><input type="number" id="price" inputmode="decimal" step="0.001" min="0"></div>
+  </div>
+  <div class="warn hide" id="qtyWarn"></div>
+  <div class="row">
+   <div><label>Custo total (R$)</label><input type="number" id="total" inputmode="decimal" step="0.01" min="0"></div>
+   <div><label>Km rodados (desde o último)</label><input type="number" id="km" inputmode="decimal" step="0.1" min="0"></div>
+  </div>
+  <div id="chargeBox" class="hide">
+   <div class="row">
+    <div><label>Tempo de recarga (horas)</label><input type="number" id="ch" inputmode="numeric" min="0" placeholder="0"></div>
+    <div><label>Tempo de recarga (min)</label><input type="number" id="cm" inputmode="numeric" min="0" max="59" placeholder="0"></div>
+   </div>
+   <label>Tipo de carregador</label>
+   <select id="ctype"><option value="">—</option><option>Residencial (AC)</option><option>Wallbox (AC)</option><option>Público AC</option><option>Rápido DC</option></select>
+  </div>
+  <label>Observação (opcional)</label>
+  <input id="note" placeholder="Posto, trajeto...">
+  <button class="btn" id="save">Salvar</button>
+  <button class="btn sec hide" id="cancel">Cancelar edição</button>
+ </div>
+ <div class="card">
+  <h2>Últimos registros</h2>
+  <div id="recent"></div>
+ </div>
+</section>
+
+<!-- CALENDÁRIO -->
+<section id="v-cal" class="hide">
+ <div class="card">
+  <div class="cal-h"><button id="prev">‹</button><b id="monthLbl"></b><button id="next">›</button></div>
+  <div class="grid" id="dows"></div>
+  <div class="grid" id="cal" style="margin-top:4px"></div>
+  <div class="mut" style="margin-top:8px" id="monthTot"></div>
+ </div>
+ <div class="card">
+  <h2 id="dayTitle">Dia</h2>
+  <div id="dayList"></div>
+  <button class="btn sec" id="addDay">+ Adicionar neste dia</button>
+ </div>
+</section>
+
+<!-- RESUMO -->
+<section id="v-sum" class="hide">
+ <div class="card hide" id="vinfoCard"><h2>Veículo</h2><div id="vinfo"></div></div>
+ <div class="card">
+  <label style="margin-top:0">Período</label>
+  <select id="period"><option value="m">Mês exibido no calendário</option><option value="30">Últimos 30 dias</option><option value="all">Tudo</option></select>
+ </div>
+ <div class="card"><h2>Visão geral</h2><div class="kpis" id="kpis"></div></div>
+ <div class="card"><h2>Por combustível</h2><div id="byFuel"></div></div>
+ <div class="card"><h2>Etanol × Gasolina</h2><div id="cmp"></div></div>
+ <div class="card">
+  <h2>Dados</h2>
+  <div class="row">
+   <button class="btn sec" id="exp" style="margin-top:0">Exportar backup</button>
+   <button class="btn sec" id="csv" style="margin-top:0">Exportar CSV</button>
+  </div>
+  <button class="btn sec" id="imp">Importar backup</button>
+  <input type="file" id="file" accept=".json" class="hide">
+  <p class="mut">Os dados ficam salvos apenas neste aparelho. Faça backup de vez em quando.</p>
+ </div>
+</section>
+
+<!-- VEÍCULOS -->
+<section id="v-veh" class="hide">
+ <div class="card"><h2>Meus veículos</h2><div id="vlist"></div></div>
+ <div class="card">
+  <h2 id="vTitle">Novo veículo</h2>
+  <label style="margin-top:0">Marca / modelo</label>
+  <input id="vmodel" list="presets" placeholder="Digite ou escolha da lista" autocomplete="off">
+  <datalist id="presets"></datalist>
+  <div class="mut hide" id="vpresetNote" style="margin-top:6px">Valores sugeridos — confira no manual do seu veículo e ajuste se precisar.</div>
+  <div class="row">
+   <div><label>Apelido (opcional)</label><input id="vname" placeholder="Ex.: Carro da família"></div>
+   <div><label>Ano</label><input id="vyear" type="number" inputmode="numeric" min="1980" max="2100" placeholder="2024"></div>
+  </div>
+  <label>Tipo</label>
+  <select id="vtype">
+   <option value="flex">Flex (gasolina + etanol)</option>
+   <option value="gasolina">Somente gasolina</option>
+   <option value="etanol">Somente etanol</option>
+   <option value="eletrico">Elétrico</option>
+  </select>
+  <div class="row">
+   <div id="tankBox"><label>Capacidade do tanque (L)</label><input id="vtank" type="number" inputmode="decimal" step="0.1" min="0"></div>
+   <div id="batBox" class="hide"><label>Capacidade da bateria (kWh)</label><input id="vbat" type="number" inputmode="decimal" step="0.1" min="0"></div>
+  </div>
+  <button class="btn" id="vsave">Salvar veículo</button>
+  <button class="btn sec hide" id="vcancel">Cancelar edição</button>
+ </div>
+</section>
+</main>
+
+<nav>
+ <button data-v="add" class="on"><span>➕</span>Registrar</button>
+ <button data-v="cal"><span>📅</span>Calendário</button>
+ <button data-v="sum"><span>📊</span>Resumo</button>
+ <button data-v="veh"><span>🚗</span>Veículos</button>
+</nav>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const KEY='combustivel_v2';
+const FUEL={gasolina:{n:'Gasolina',e:'⛽',c:'var(--gas)',u:'L'},etanol:{n:'Etanol',e:'🌽',c:'var(--eta)',u:'L'},eletrico:{n:'Elétrico',e:'🔌',c:'var(--ele)',u:'kWh'}};
+const TYPES={flex:'Flex',gasolina:'Gasolina',etanol:'Etanol',eletrico:'Elétrico'};
+// Sugestões de capacidade (confira no manual do veículo)
+const PRESETS={
+ 'Fiat Mobi':{t:'flex',tank:47},'Fiat Argo':{t:'flex',tank:48},'Fiat Strada':{t:'flex',tank:55},
+ 'Volkswagen Gol':{t:'flex',tank:55},'Volkswagen Polo':{t:'flex',tank:52},'Volkswagen T-Cross':{t:'flex',tank:52},'Volkswagen Nivus':{t:'flex',tank:52},
+ 'Hyundai HB20':{t:'flex',tank:50},'Renault Kwid':{t:'flex',tank:38},'Toyota Corolla':{t:'flex',tank:50},'Honda HR-V':{t:'flex',tank:50},
+ 'BYD Dolphin Mini':{t:'eletrico',bat:38.9},'BYD Dolphin':{t:'eletrico',bat:44.9},'BYD Seal':{t:'eletrico',bat:82.6},'BYD Yuan Plus':{t:'eletrico',bat:60.5},
+ 'Renault Kwid E-Tech':{t:'eletrico',bat:26.8},'Chevrolet Bolt EUV':{t:'eletrico',bat:65},'Nissan Leaf':{t:'eletrico',bat:40},'GWM Ora 03':{t:'eletrico',bat:48}
+};
+$('#presets').innerHTML=Object.keys(PRESETS).map(k=>`<option value="${k}">`).join('');
+
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const brl=v=>(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const num=(v,d=2)=>(v||0).toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const todayISO=()=>iso(new Date());
+const fmtDate=s=>{const[y,m,d]=s.split('-');return `${d}/${m}/${y}`};
+const fmtMin=m=>m?`${Math.floor(m/60)}h${String(m%60).padStart(2,'0')}`:'';
+const val=id=>parseFloat($(id).value)||0;
+
+// ---- estado
+let S={vehicles:[],records:[],active:'all'};
+(function load(){
+  try{const j=JSON.parse(localStorage.getItem(KEY)||'null');if(j&&Array.isArray(j.vehicles)){S=j;return}}catch(e){}
+  try{ // migração da versão anterior
+    const old=JSON.parse(localStorage.getItem('combustivel_v1')||'null');
+    if(Array.isArray(old)&&old.length){
+      const v={id:uid(),name:'Meu veículo',model:'',year:'',type:'flex',tank:0,bat:0};
+      S={vehicles:[v],records:old.map(r=>({...r,vid:v.id,ts:r.ts||0})),active:v.id};
+    }
+  }catch(e){}
+})();
+const persist=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Não foi possível salvar os dados.')}};
+const vById=id=>S.vehicles.find(v=>v.id===id);
+const vLabel=v=>v?(v.name||v.model||'Veículo'):'—';
+const scope=()=>S.active==='all'?S.records:S.records.filter(r=>r.vid===S.active);
+const allowed=(v,extra)=>{
+  let a=!v?[]:v.type==='flex'?['gasolina','etanol']:[v.type];
+  if(extra&&!a.includes(extra))a=[...a,extra];
+  return a;
+};
+
+let fuel='gasolina',editId=null,cur=new Date(),selDay=todayISO(),CM={};
+cur.setDate(1);
+
+// consumo entre recargas (a partir dos níveis %)
+function consMap(){
+  const m={},g={};
+  S.records.forEach(r=>{const k=r.vid+'|'+(r.fuel==='eletrico'?'e':'c');(g[k]=g[k]||[]).push(r)});
+  Object.values(g).forEach(l=>{
+    l.sort((a,b)=>a.date.localeCompare(b.date)||(a.ts||0)-(b.ts||0));
+    const v=vById(l[0].vid);
+    for(let i=1;i<l.length;i++){
+      const p=l[i-1],r=l[i],cap=v&&(r.fuel==='eletrico'?v.bat:v.tank);
+      if(cap&&p.lvA!=null&&r.lvB!=null&&p.lvA>=r.lvB)m[r.id]=(p.lvA-r.lvB)/100*cap;
+    }
+  });
+  return m;
+}
+
+// ---- navegação
+function show(v){
+  if((v==='add')&&!S.vehicles.length){v='veh';alert('Cadastre primeiro o seu veículo.')}
+  ['add','cal','sum','veh'].forEach(x=>$('#v-'+x).classList.toggle('hide',x!==v));
+  $$('nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
+  CM=consMap();
+  if(v==='add'&&!$('#date').value)$('#date').value=todayISO();
+  if(v==='cal')renderCal();if(v==='sum')renderSum();if(v==='add')renderRecent();if(v==='veh')renderVeh();
+  window.scrollTo(0,0);
+}
+$$('nav button').forEach(b=>b.onclick=()=>show(b.dataset.v));
+
+function renderVsel(){
+  if(!S.vehicles.length){S.active='all';$('#vsel').innerHTML='<option>Sem veículo</option>';return}
+  if(S.active!=='all'&&!vById(S.active))S.active=S.vehicles[0].id;
+  if(S.vehicles.length===1)S.active=S.vehicles[0].id;
+  $('#vsel').innerHTML=S.vehicles.map(v=>`<option value="${v.id}">${esc(vLabel(v))}</option>`).join('')+(S.vehicles.length>1?'<option value="all">Todos os veículos</option>':'');
+  $('#vsel').value=S.active;
+}
+$('#vsel').onchange=()=>{
+  S.active=$('#vsel').value;persist();
+  if(S.active!=='all')$('#fv').value=S.active;
+  onVehicleChange();
+  const cur=$$('nav button.on')[0].dataset.v;show(cur);
+};
+
+// ---- formulário
+function renderFv(){
+  $('#fv').innerHTML=S.vehicles.map(v=>`<option value="${v.id}">${esc(vLabel(v))}</option>`).join('');
+  $('#fv').value=(S.active!=='all'&&vById(S.active))?S.active:(S.vehicles[0]?S.vehicles[0].id:'');
+}
+const fveh=()=>vById($('#fv').value);
+const capacity=()=>{const v=fveh();return v?(fuel==='eletrico'?v.bat:v.tank)||0:0};
+
+function renderFuelBtns(extra){
+  const v=fveh(),a=allowed(v,extra);
+  if(!a.includes(fuel))fuel=a[0]||'gasolina';
+  $('#fuelBtns').innerHTML=a.map(f=>`<button data-f="${f}" class="${f===fuel?'on':''}">${FUEL[f].e} ${FUEL[f].n}</button>`).join('');
+  $$('#fuelBtns button').forEach(b=>b.onclick=()=>{setFuel(b.dataset.f,true)});
+}
+function setFuel(f,userPick){
+  fuel=f;
+  $$('#fuelBtns button').forEach(b=>b.classList.toggle('on',b.dataset.f===f));
+  const e=f==='eletrico';
+  $('#lblQty').textContent=e?'Energia (kWh)':'Quantidade (L)';
+  $('#lblPrice').textContent=e?'Preço por kWh (R$)':'Preço por litro (R$)';
+  $('#chargeBox').classList.toggle('hide',!e);
+  $('#lblLb').textContent=e?'Bateria antes (%)':'Tanque antes (%)';
+  $('#lblLa').textContent=e?'Bateria depois (%)':'Tanque depois (%)';
+  const cap=capacity();
+  $('#capHint').textContent=cap?(e?`🔋 Capacidade da bateria: ${num(cap,1)} kWh`:`⛽ Capacidade do tanque: ${num(cap,1)} L`):'Capacidade não informada — cadastre na aba Veículos para usar o cálculo por %.';
+  if(userPick&&!editId){$('#mode').value=(e&&cap)?'lvl':'qty'}
+  applyMode();
+}
+function applyMode(){
+  $('#lvlBox').classList.toggle('hide',$('#mode').value!=='lvl');
+  lvlCalc();checkCap();
+}
+function onVehicleChange(){
+  renderFuelBtns();setFuel(fuel,true);
+}
+$('#fv').onchange=onVehicleChange;
+$('#mode').onchange=applyMode;
+$('#date').onchange=lvlCalc;
+$('#lb').oninput=$('#la').oninput=lvlCalc;
+
+function recalcTotal(){
+  const q=val('#qty'),p=val('#price'),t=val('#total');
+  if(q&&p)$('#total').value=(q*p).toFixed(2);else if(q&&t)$('#price').value=(t/q).toFixed(3);
+}
+$('#qty').oninput=()=>{recalcTotal();checkCap()};
+$('#price').oninput=recalcTotal;
+$('#total').oninput=()=>{const q=val('#qty'),t=val('#total');if(q&&t)$('#price').value=(t/q).toFixed(3)};
+
+function checkCap(){
+  const cap=capacity(),q=val('#qty'),w=$('#qtyWarn');
+  const over=cap&&q>cap*1.02;
+  w.classList.toggle('hide',!over);
+  if(over)w.textContent=`Atenção: ${num(q)} ${FUEL[fuel].u} é maior que a capacidade (${num(cap,1)} ${FUEL[fuel].u}).`;
+}
+function prevRecord(){
+  const vid=$('#fv').value,g=fuel==='eletrico'?'e':'c',d=$('#date').value||'9999';
+  return S.records.filter(r=>r.vid===vid&&(r.fuel==='eletrico'?'e':'c')===g&&r.id!==editId&&r.lvA!=null&&r.date<=d)
+    .sort((a,b)=>b.date.localeCompare(a.date)||(b.ts||0)-(a.ts||0))[0];
+}
+function lvlCalc(){
+  if($('#mode').value!=='lvl'){return}
+  const cap=capacity(),b=parseFloat($('#lb').value),a=parseFloat($('#la').value),u=FUEL[fuel].u;
+  let msg='';
+  if(!cap){msg='Cadastre a capacidade do '+(fuel==='eletrico'?'bateria':'tanque')+' na aba Veículos.'}
+  else{
+    if(!isNaN(a)&&!isNaN(b)){
+      const d=a-b;
+      if(d<=0)msg='O nível final precisa ser maior que o inicial.';
+      else{
+        const q=+(d/100*cap).toFixed(2);$('#qty').value=q;recalcTotal();checkCap();
+        msg=(fuel==='eletrico'?'🔋 Carregado: ':'⛽ Abastecido: ')+`${num(q)} ${u} (${num(d,0)}% de ${num(cap,1)} ${u})`;
+      }
+    }
+    const p=prevRecord();
+    if(p&&!isNaN(b)&&p.lvA>=b){
+      const c=(p.lvA-b)/100*cap;
+      msg+=(msg?'\n':'')+`📉 Consumido desde a última: ${num(c)} ${u} (${num(p.lvA-b,0)}%)`;
+    }
+  }
+  $('#lvlRes').style.whiteSpace='pre-line';$('#lvlRes').textContent=msg;
+}
+
+function resetForm(date){
+  editId=null;
+  ['#qty','#price','#total','#km','#ch','#cm','#note','#lb','#la'].forEach(i=>$(i).value='');
+  $('#ctype').value='';$('#date').value=date||todayISO();
+  $('#formTitle').textContent='Novo abastecimento / recarga';
+  $('#cancel').classList.add('hide');$('#save').textContent='Salvar';
+  renderFv();renderFuelBtns();setFuel(fuel,true);
+}
+$('#cancel').onclick=()=>resetForm();
+
+$('#save').onclick=()=>{
+  const v=fveh();if(!v)return alert('Cadastre um veículo primeiro.');
+  const q=val('#qty'),p=val('#price');let t=val('#total');
+  if(!$('#date').value)return alert('Informe a data.');
+  if(!q)return alert('Informe a quantidade (ou os níveis em %).');
+  if(!t&&p)t=q*p;if(!t)return alert('Informe o preço ou o custo total.');
+  let lvB=null,lvA=null;
+  if($('#mode').value==='lvl'){
+    lvB=parseFloat($('#lb').value);lvA=parseFloat($('#la').value);
+    if(isNaN(lvB)||isNaN(lvA)||lvA<=lvB||lvB<0||lvA>100)return alert('Informe níveis válidos (antes menor que depois, entre 0 e 100%).');
+  }
+  const cap=capacity();
+  if(cap&&q>cap*1.02&&!confirm(`A quantidade (${num(q)}) passa da capacidade (${num(cap,1)}). Salvar mesmo assim?`))return;
+  const old=editId&&S.records.find(x=>x.id===editId);
+  const rec={id:editId||uid(),vid:v.id,date:$('#date').value,fuel,qty:q,price:p||t/q,total:t,km:val('#km'),
+    chargeMin:fuel==='eletrico'?(val('#ch')*60+val('#cm')):0,ctype:fuel==='eletrico'?$('#ctype').value:'',
+    note:$('#note').value.trim(),lvB,lvA,ts:old?old.ts:Date.now()};
+  if(editId)S.records=S.records.map(x=>x.id===editId?rec:x);else S.records.push(rec);
+  persist();selDay=rec.date;
+  const d=new Date(rec.date+'T00:00:00');cur=new Date(d.getFullYear(),d.getMonth(),1);
+  CM=consMap();resetForm();renderRecent();
+  const b=$('#save');b.textContent='✓ Salvo!';setTimeout(()=>b.textContent='Salvar',1200);
+};
+function edit(id){
+  const r=S.records.find(x=>x.id===id);if(!r)return;
+  show('add');
+  editId=id;$('#fv').value=r.vid;fuel=r.fuel;renderFuelBtns(r.fuel);setFuel(r.fuel);
+  $('#date').value=r.date;$('#qty').value=r.qty;$('#price').value=(+r.price).toFixed(3);
+  $('#total').value=(+r.total).toFixed(2);$('#km').value=r.km||'';
+  $('#ch').value=r.chargeMin?Math.floor(r.chargeMin/60):'';$('#cm').value=r.chargeMin?r.chargeMin%60:'';
+  $('#ctype').value=r.ctype||'';$('#note').value=r.note||'';
+  if(r.lvB!=null){$('#mode').value='lvl';$('#lb').value=r.lvB;$('#la').value=r.lvA}else $('#mode').value='qty';
+  applyMode();
+  $('#formTitle').textContent='Editar registro';$('#save').textContent='Atualizar';
+  $('#cancel').classList.remove('hide');
+}
+function del(id){
+  if(!confirm('Excluir este registro?'))return;
+  S.records=S.records.filter(x=>x.id!==id);persist();CM=consMap();
+  const v=$$('nav button.on')[0].dataset.v;show(v);
+}
+window.edit=edit;window.del=del;
+
+function itemHTML(r,showDate){
+  const f=FUEL[r.fuel],extra=[],u=f.u;
+  if(S.active==='all')extra.push('🚗 '+esc(vLabel(vById(r.vid))));
+  if(r.lvB!=null)extra.push(`${num(r.lvB,0)}% → ${num(r.lvA,0)}%`);
+  if(r.km)extra.push(num(r.km,1)+' km');
+  const c=CM[r.id];
+  if(c!=null){extra.push(`consumiu ${num(c)} ${u} desde a última`);if(r.km&&c>0)extra.push(num(r.km/c)+` km/${u}`)}
+  else if(r.km&&r.qty)extra.push(num(r.km/r.qty)+` km/${u}`);
+  if(r.chargeMin)extra.push('⏱ '+fmtMin(r.chargeMin));
+  if(r.ctype)extra.push(esc(r.ctype));
+  return `<div class="item"><div>
+   <span class="tag" style="background:${f.c}">${f.n}</span> ${showDate?`<b>${fmtDate(r.date)}</b>`:''}
+   <div>${num(r.qty)} ${u} × ${brl(r.price)}</div>
+   <div class="mut">${extra.join(' · ')}${r.note?'<br>'+esc(r.note):''}</div>
+   <div class="actions"><button class="btn sec sm" onclick="edit('${r.id}')">Editar</button><button class="btn sec sm" style="color:var(--red);border-color:var(--red)" onclick="del('${r.id}')">Excluir</button></div>
+  </div><b>${brl(r.total)}</b></div>`;
+}
+function renderRecent(){
+  const l=[...scope()].sort((a,b)=>b.date.localeCompare(a.date)||(b.ts||0)-(a.ts||0)).slice(0,8);
+  $('#recent').innerHTML=l.length?l.map(r=>itemHTML(r,true)).join(''):'<p class="mut">Nenhum registro ainda.</p>';
+}
+
+// ---- calendário
+const MESES=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+$('#dows').innerHTML=['D','S','T','Q','Q','S','S'].map(d=>`<div class="dow">${d}</div>`).join('');
+$('#prev').onclick=()=>{cur=new Date(cur.getFullYear(),cur.getMonth()-1,1);renderCal()};
+$('#next').onclick=()=>{cur=new Date(cur.getFullYear(),cur.getMonth()+1,1);renderCal()};
+function renderCal(){
+  const y=cur.getFullYear(),m=cur.getMonth(),recs=scope();
+  $('#monthLbl').textContent=MESES[m]+' '+y;
+  const first=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate();
+  const by={};recs.forEach(r=>{by[r.date]=(by[r.date]||0)+r.total});
+  let h='',tot=0;
+  for(let i=0;i<first;i++)h+='<div class="day off"></div>';
+  for(let d=1;d<=days;d++){
+    const k=`${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`,v=by[k];if(v)tot+=v;
+    h+=`<div class="day ${v?'has':''} ${k===selDay?'sel':''} ${k===todayISO()?'today':''}" data-d="${k}"><b>${d}</b>${v?`<small>${num(v,0)}</small>`:'<span></span>'}</div>`;
+  }
+  $('#cal').innerHTML=h;
+  $$('#cal .day[data-d]').forEach(e=>e.onclick=()=>{selDay=e.dataset.d;renderCal()});
+  $('#monthTot').textContent='Total do mês: '+brl(tot)+' (valores nos dias em R$)';
+  const l=recs.filter(r=>r.date===selDay),dt=l.reduce((s,r)=>s+r.total,0);
+  $('#dayTitle').textContent=fmtDate(selDay)+(l.length?' — '+brl(dt):'');
+  $('#dayList').innerHTML=l.length?l.map(r=>itemHTML(r,false)).join(''):'<p class="mut">Sem gastos neste dia.</p>';
+}
+$('#addDay').onclick=()=>{show('add');resetForm(selDay)};
+
+// ---- resumo
+$('#period').onchange=renderSum;
+function filtered(){
+  const p=$('#period').value,s=scope();
+  if(p==='all')return s;
+  if(p==='30'){const d=new Date();d.setDate(d.getDate()-30);const x=iso(d);return s.filter(r=>r.date>=x)}
+  const y=cur.getFullYear(),m=String(cur.getMonth()+1).padStart(2,'0');
+  return s.filter(r=>r.date.startsWith(`${y}-${m}`));
+}
+function agg(list){
+  return list.reduce((a,r)=>{
+    const hasKm=r.km>0,eff=(r.fuel==='eletrico'&&CM[r.id]!=null&&CM[r.id]>0)?CM[r.id]:r.qty;
+    return{n:a.n+1,total:a.total+r.total,qty:a.qty+r.qty,km:a.km+(r.km||0),kmq:a.kmq+(hasKm?eff:0),kmc:a.kmc+(hasKm?r.total:0),chg:a.chg+(r.chargeMin||0)};
+  },{n:0,total:0,qty:0,km:0,kmq:0,kmc:0,chg:0});
+}
+function renderSum(){
+  // info do veículo
+  const vc=$('#vinfoCard');
+  if(S.active!=='all'&&vById(S.active)){
+    const v=vById(S.active),el=v.type==='eletrico',cap=el?v.bat:v.tank;
+    let h=`<b>${esc(vLabel(v))}</b>${v.model&&v.name?`<div class="mut">${esc(v.model)}${v.year?' · '+v.year:''}</div>`:(v.year?`<div class="mut">${v.year}</div>`:'')}
+     <div class="mut">${TYPES[v.type]} · ${cap?(el?`bateria ${num(cap,1)} kWh`:`tanque ${num(cap,1)} L`):'capacidade não informada'}</div>`;
+    if(cap)allowed(v).forEach(f=>{
+      const x=agg(S.records.filter(r=>r.vid===v.id&&r.fuel===f));
+      if(x.km&&x.kmq){const e=x.km/x.kmq;h+=`<div class="tip">${FUEL[f].e} ${FUEL[f].n}: ${num(e)} km/${FUEL[f].u} · autonomia com ${el?'bateria':'tanque'} cheio ≈ <b>${num(e*cap,0)} km</b></div>`}
+    });
+    $('#vinfo').innerHTML=h;vc.classList.remove('hide');
+  }else vc.classList.add('hide');
+
+  const l=filtered(),a=agg(l),days=new Set(l.map(r=>r.date)).size;
+  const kwh=l.filter(r=>r.fuel==='eletrico');const ak=agg(kwh);
+  const k=[['Total gasto',brl(a.total)],['Km rodados',num(a.km,0)+' km'],
+    ['Custo por km',a.kmc&&a.km?brl(a.kmc/a.km):'—'],['Abastecimentos/recargas',a.n],
+    ['Média por dia c/ gasto',days?brl(a.total/days):'—'],['Tempo total de recarga',a.chg?fmtMin(a.chg):'—']];
+  if(ak.n)k.push(['Energia carregada',num(ak.qty)+' kWh']);
+  $('#kpis').innerHTML=k.map(([n,v])=>`<div class="kpi"><b>${v}</b><span>${n}</span></div>`).join('');
+  let h='';
+  Object.keys(FUEL).forEach(key=>{
+    const x=agg(l.filter(r=>r.fuel===key));if(!x.n)return;
+    const f=FUEL[key],pct=a.total?x.total/a.total*100:0;
+    h+=`<div><span class="tag" style="background:${f.c}">${f.n}</span> <b>${brl(x.total)}</b> <span class="mut">(${num(pct,0)}%)</span>
+     <div class="bar"><i style="width:${pct}%;background:${f.c}"></i></div>
+     <div class="mut" style="margin:-6px 0 12px">${num(x.qty)} ${f.u} · preço médio ${brl(x.total/x.qty)}/${f.u}
+     ${x.km&&x.kmq?`<br>${num(x.km,0)} km · ${num(x.km/x.kmq)} km/${f.u} · ${brl(x.kmc/x.km)}/km`:''}
+     ${x.chg?`<br>Recarga: ${fmtMin(x.chg)} (média ${fmtMin(Math.round(x.chg/x.n))})`:''}</div></div>`;
+  });
+  $('#byFuel').innerHTML=h||'<p class="mut">Sem dados no período.</p>';
+  // comparação etanol x gasolina
+  const s=scope(),last=key=>[...s].filter(r=>r.fuel===key).sort((a,b)=>b.date.localeCompare(a.date)||(b.ts||0)-(a.ts||0))[0];
+  const g=last('gasolina'),e=last('etanol');let c='';
+  if(g&&e){
+    const r=e.price/g.price;
+    c+=`<p>Último preço: gasolina <b>${brl(g.price)}</b> · etanol <b>${brl(e.price)}</b><br>Relação etanol/gasolina: <b>${num(r*100,1)}%</b></p>
+    <div class="tip">${r<=0.7?'✅ Etanol compensa (regra dos 70%).':'⛽ Gasolina compensa (etanol acima de 70%).'}</div>`;
+  }else c+='<p class="mut">Registre gasolina e etanol para comparar preços.</p>';
+  const ag=agg(s.filter(r=>r.fuel==='gasolina')),ae=agg(s.filter(r=>r.fuel==='etanol'));
+  if(ag.km&&ae.km){
+    const cg=ag.kmc/ag.km,ce=ae.kmc/ae.km;
+    c+=`<p class="mut">Custo real por km (seus dados): gasolina ${brl(cg)} · etanol ${brl(ce)}</p>
+    <div class="tip">${ce<cg?'🌽 Etanol está mais barato por km no seu uso.':'⛽ Gasolina está mais barata por km no seu uso.'}</div>`;
+  }
+  $('#cmp').innerHTML=c;
+}
+
+// ---- veículos
+let vEdit=null;
+function vTypeUI(){
+  const e=$('#vtype').value==='eletrico';
+  $('#tankBox').classList.toggle('hide',e);$('#batBox').classList.toggle('hide',!e);
+}
+$('#vtype').onchange=vTypeUI;
+$('#vmodel').oninput=()=>{
+  const p=PRESETS[$('#vmodel').value.trim()];
+  $('#vpresetNote').classList.toggle('hide',!p);
+  if(!p)return;
+  $('#vtype').value=p.t;vTypeUI();
+  if(p.tank)$('#vtank').value=p.tank;if(p.bat)$('#vbat').value=p.bat;
+};
+function vReset(){
+  vEdit=null;['#vmodel','#vname','#vyear','#vtank','#vbat'].forEach(i=>$(i).value='');
+  $('#vtype').value='flex';vTypeUI();$('#vpresetNote').classList.add('hide');
+  $('#vTitle').textContent='Novo veículo';$('#vsave').textContent='Salvar veículo';$('#vcancel').classList.add('hide');
+}
+$('#vcancel').onclick=vReset;
+$('#vsave').onclick=()=>{
+  const model=$('#vmodel').value.trim(),name=$('#vname').value.trim();
+  if(!model&&!name)return alert('Informe o modelo ou um apelido.');
+  const t=$('#vtype').value;
+  const v={id:vEdit||uid(),name,model,year:$('#vyear').value,type:t,tank:t==='eletrico'?0:val('#vtank'),bat:t==='eletrico'?val('#vbat'):0};
+  if(t==='eletrico'&&!v.bat&&!confirm('Sem a capacidade da bateria não dá para calcular kWh pelo percentual. Salvar mesmo assim?'))return;
+  if(t!=='eletrico'&&!v.tank&&!confirm('Sem a capacidade do tanque não dá para calcular litros pelo percentual. Salvar mesmo assim?'))return;
+  if(vEdit)S.vehicles=S.vehicles.map(x=>x.id===vEdit?v:x);else{S.vehicles.push(v);S.active=v.id}
+  persist();vReset();renderVsel();renderFv();onVehicleChange();CM=consMap();renderVeh();
+};
+function renderVeh(){
+  $('#vlist').innerHTML=S.vehicles.length?S.vehicles.map(v=>{
+    const el=v.type==='eletrico',cap=el?v.bat:v.tank,n=S.records.filter(r=>r.vid===v.id).length;
+    return `<div class="vcar"><b>🚗 ${esc(vLabel(v))}</b>
+     <div class="mut">${v.model&&v.name?esc(v.model)+' · ':''}${v.year?v.year+' · ':''}${TYPES[v.type]} · ${cap?(el?`bateria ${num(cap,1)} kWh`:`tanque ${num(cap,1)} L`):'capacidade não informada'} · ${n} registro(s)</div>
+     <div class="actions"><button class="btn sec sm" onclick="vEditFn('${v.id}')">Editar</button><button class="btn sec sm" style="color:var(--red);border-color:var(--red)" onclick="vDel('${v.id}')">Excluir</button></div></div>`;
+  }).join(''):'<p class="mut">Nenhum veículo cadastrado. Preencha o formulário abaixo para começar.</p>';
+}
+window.vEditFn=id=>{
+  const v=vById(id);if(!v)return;vEdit=id;
+  $('#vmodel').value=v.model||'';$('#vname').value=v.name||'';$('#vyear').value=v.year||'';
+  $('#vtype').value=v.type;vTypeUI();$('#vtank').value=v.tank||'';$('#vbat').value=v.bat||'';
+  $('#vTitle').textContent='Editar veículo';$('#vsave').textContent='Atualizar veículo';$('#vcancel').classList.remove('hide');
+  window.scrollTo(0,document.body.scrollHeight);
+};
+window.vDel=id=>{
+  const n=S.records.filter(r=>r.vid===id).length;
+  if(!confirm(`Excluir este veículo${n?` e seus ${n} registro(s)`:''}? Não dá para desfazer.`))return;
+  S.vehicles=S.vehicles.filter(v=>v.id!==id);S.records=S.records.filter(r=>r.vid!==id);
+  persist();renderVsel();renderFv();onVehicleChange();CM=consMap();renderVeh();
+};
+
+// ---- backup
+function download(name,text,type){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));
+  a.download=name;document.body.appendChild(a);a.click();a.remove();
+}
+$('#exp').onclick=()=>download(`combustivel-backup-${todayISO()}.json`,JSON.stringify(S),'application/json');
+$('#csv').onclick=()=>{
+  const rows=[['data','veiculo','combustivel','quantidade','unidade','preco_unit','total','km','nivel_antes_%','nivel_depois_%','recarga_min','carregador','obs']];
+  [...S.records].sort((a,b)=>a.date.localeCompare(b.date)).forEach(r=>rows.push([r.date,vLabel(vById(r.vid)),FUEL[r.fuel].n,r.qty,FUEL[r.fuel].u,r.price,r.total,r.km||'',r.lvB??'',r.lvA??'',r.chargeMin||'',r.ctype||'',(r.note||'').replace(/"/g,'""')]));
+  download('combustivel.csv','\ufeff'+rows.map(r=>r.map(c=>`"${c}"`).join(';')).join('\n'),'text/csv');
+};
+$('#imp').onclick=()=>$('#file').click();
+$('#file').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const rd=new FileReader();
+  rd.onload=()=>{
+    try{
+      let j=JSON.parse(rd.result);
+      if(Array.isArray(j)){ // backup antigo
+        let v=S.vehicles[0];if(!v){v={id:uid(),name:'Meu veículo',model:'',year:'',type:'flex',tank:0,bat:0};S.vehicles.push(v)}
+        j={vehicles:[],records:j.map(r=>({...r,vid:v.id}))};
+      }
+      if(!j||!Array.isArray(j.records))throw 0;
+      if(!confirm(`Importar ${j.records.length} registro(s) e ${(j.vehicles||[]).length} veículo(s)? Itens repetidos são ignorados.`))return;
+      const vi=new Set(S.vehicles.map(x=>x.id)),ri=new Set(S.records.map(x=>x.id));
+      (j.vehicles||[]).forEach(v=>{if(v&&v.id&&!vi.has(v.id))S.vehicles.push(v)});
+      j.records.forEach(r=>{if(r&&r.id&&r.date&&FUEL[r.fuel]&&vById(r.vid)&&!ri.has(r.id))S.records.push(r)});
+      persist();renderVsel();renderFv();onVehicleChange();CM=consMap();renderSum();alert('Importado!');
+    }catch(err){alert('Arquivo inválido.')}
+  };
+  rd.readAsText(f);e.target.value='';
+};
+
+// ---- início
+renderVsel();renderFv();vTypeUI();
+if(!S.vehicles.length){show('veh')}else{resetForm();CM=consMap();renderRecent()}
+
+// ---- PWA: funcionamento offline
+if('serviceWorker' in navigator && location.protocol.startsWith('http')){
+  window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
+}
+</script>
+</body>
+</html>
