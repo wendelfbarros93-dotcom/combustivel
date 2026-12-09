@@ -139,7 +139,7 @@ nav button span{display:block;font-size:20px}
   <button class="btn" id="save">Salvar</button>
   <button class="btn sec hide" id="cancel">Cancelar</button>
   <div id="startBox" class="hide">
-   <div class="mut" style="margin-top:16px">Vai deixar carregando por horas (AC / wallbox)? Informe só a bateria de agora, feche o app e finalize depois.</div>
+   <div class="mut" style="margin-top:16px">Vai deixar carregando por horas (AC / wallbox)? Informe a bateria de agora (e o hodômetro ou km rodados), feche o app e finalize depois.</div>
    <label>Hora de início (vazio = agora)</label>
    <input type="time" id="stime">
    <button class="btn sec" id="startBtn">▶ Iniciar recarga e finalizar depois</button>
@@ -178,8 +178,8 @@ nav button span{display:block;font-size:20px}
  <div class="card"><h2>Etanol × Gasolina</h2><div id="cmp"></div></div>
  <div class="card"><h2>Relatório: quanto gastou e quanto rodou</h2>
   <div class="tbl"><table id="rep"></table></div>
-  <p class="mut" id="repEmpty">Sem registros no período.</p>
-  <p class="mut">Km = rodados desde o registro anterior. R$/km = custo ÷ km. km/un. = km por kWh ou por litro.</p>
+  <p class="mut" id="repEmpty">Ainda não há ciclo fechado no período. O consumo aparece quando você registra a recarga seguinte, informando o nível (%) de antes e depois.</p>
+  <p class="mut" id="repNote"></p>
  </div>
  <div class="card">
   <h2>Dados</h2>
@@ -281,20 +281,37 @@ const allowed=(v,extra)=>{
 let fuel='gasolina',editId=null,finishId=null,cur=new Date(),selDay=todayISO(),CM={};
 cur.setDate(1);
 
-// consumo entre recargas (a partir dos níveis %)
+// Ciclos de consumo: do nível em que uma recarga TERMINOU até o nível em que a próxima COMEÇOU.
+// consumido = (nível final da anterior - nível inicial da próxima) x capacidade
+// custo = consumido x preço da recarga anterior (a energia que estava no veículo)
+// km = rodados entre as duas recargas (campo km, ou diferença de hodômetro)
+let CY=[];
 function consMap(){
-  const m={},g={};
+  const m={},g={};CY=[];
   S.records.forEach(r=>{const k=r.vid+'|'+(r.fuel==='eletrico'?'e':'c');(g[k]=g[k]||[]).push(r)});
   Object.values(g).forEach(l=>{
     l.sort((a,b)=>a.date.localeCompare(b.date)||(a.ts||0)-(b.ts||0));
     const v=vById(l[0].vid);
     for(let i=1;i<l.length;i++){
       const p=l[i-1],r=l[i],cap=v&&(r.fuel==='eletrico'?v.bat:v.tank);
-      if(cap&&p.lvA!=null&&r.lvB!=null&&p.lvA>=r.lvB)m[r.id]=(p.lvA-r.lvB)/100*cap;
+      const km=r.km>0?r.km:(r.odo>0&&p.odo>0&&r.odo>p.odo?r.odo-p.odo:0);
+      let c=null;
+      if(cap&&p.lvA!=null&&r.lvB!=null){
+        if(p.lvA>=r.lvB){const q=(p.lvA-r.lvB)/100*cap;c={qty:q,cost:q*p.price,pct:p.lvA-r.lvB,est:false,fuel:p.fuel}}
+      }else if(km>0&&r.qty>0){
+        c={qty:r.qty,cost:r.total,pct:null,est:true,fuel:r.fuel}; // sem níveis (%): estimado pelo que foi abastecido
+      }
+      if(c){c.p=p;c.r=r;c.km=km;c.vid=r.vid;CY.push(c);m[r.id]=c}
     }
   });
   return m;
 }
+function aggC(cs){
+  return cs.reduce((a,c)=>({n:a.n+1,qty:a.qty+c.qty,cost:a.cost+c.cost,km:a.km+c.km,
+    kQty:a.kQty+(c.km>0?c.qty:0),kCost:a.kCost+(c.km>0?c.cost:0),est:a.est+(c.est?1:0)}),
+    {n:0,qty:0,cost:0,km:0,kQty:0,kCost:0,est:0});
+}
+const cyclesOf=l=>{const ids=new Set(l.map(r=>r.id));return CY.filter(c=>ids.has(c.r.id))};
 
 // ---- navegação
 function show(v){
@@ -400,7 +417,8 @@ function lvlCalc(){
     const p=prevRecord();
     if(p&&!isNaN(b)&&p.lvA>=b){
       const c=(p.lvA-b)/100*cap;
-      msg+=(msg?'\n':'')+`📉 Consumido desde a última: ${num(c)} ${u} (${num(p.lvA-b,0)}%)`;
+      const km=val('#km');
+      msg+=(msg?'\n':'')+`📉 Consumido desde a última recarga: ${num(c)} ${u} (${num(p.lvA-b,0)}%) · ${brl(c*p.price)}`+(km>0&&c>0?`\n🛣 ${num(km/c)} km/${u} · ${brl(c*p.price/km)}/km`:'');
     }
   }
   $('#lvlRes').style.whiteSpace='pre-line';$('#lvlRes').textContent=msg;
@@ -418,7 +436,9 @@ function odoHint(){
 $('#odo').oninput=()=>{
   const o=val('#odo'),p=prevOdo();
   if(o&&p&&o>p.odo)$('#km').value=+(o-p.odo).toFixed(1);
+  lvlCalc();
 };
+$('#km').addEventListener('input',lvlCalc);
 
 function resetForm(date){
   editId=null;finishId=null;
@@ -482,8 +502,7 @@ function itemHTML(r,showDate){
   if(r.km)extra.push(num(r.km,1)+' km');
   if(r.odo)extra.push('hod. '+num(r.odo,0)+' km');
   const c=CM[r.id];
-  if(c!=null){extra.push(`consumiu ${num(c)} ${u} desde a última`);if(r.km&&c>0)extra.push(num(r.km/c)+` km/${u}`)}
-  else if(r.km&&r.qty)extra.push(num(r.km/r.qty)+` km/${u}`);
+  if(c){extra.push(`${c.est?'≈ ':''}consumiu ${num(c.qty)} ${u} (${brl(c.cost)}) desde a recarga anterior`);if(c.km>0&&c.qty>0)extra.push(num(c.km/c.qty)+` km/${u}`)}
   if(r.chargeMin)extra.push('⏱ '+fmtMin(r.chargeMin));
   if(r.ctype)extra.push(esc(r.ctype));
   return `<div class="item"><div>
@@ -533,10 +552,8 @@ function filtered(){
   return s.filter(r=>r.date.startsWith(`${y}-${m}`));
 }
 function agg(list){
-  return list.reduce((a,r)=>{
-    const hasKm=r.km>0,eff=(r.fuel==='eletrico'&&CM[r.id]!=null&&CM[r.id]>0)?CM[r.id]:r.qty;
-    return{n:a.n+1,total:a.total+r.total,qty:a.qty+r.qty,km:a.km+(r.km||0),kmq:a.kmq+(hasKm?eff:0),kmc:a.kmc+(hasKm?r.total:0),chg:a.chg+(r.chargeMin||0)};
-  },{n:0,total:0,qty:0,km:0,kmq:0,kmc:0,chg:0});
+  return list.reduce((a,r)=>({n:a.n+1,total:a.total+r.total,qty:a.qty+r.qty,km:a.km+(r.km||0),chg:a.chg+(r.chargeMin||0)}),
+    {n:0,total:0,qty:0,km:0,chg:0});
 }
 function renderSum(){
   // info do veículo
@@ -546,28 +563,29 @@ function renderSum(){
     let h=`<b>${esc(vLabel(v))}</b>${v.model&&v.name?`<div class="mut">${esc(v.model)}${v.year?' · '+v.year:''}</div>`:(v.year?`<div class="mut">${v.year}</div>`:'')}
      <div class="mut">${TYPES[v.type]} · ${cap?(el?`bateria ${num(cap,1)} kWh`:`tanque ${num(cap,1)} L`):'capacidade não informada'}</div>`;
     if(cap)allowed(v).forEach(f=>{
-      const x=agg(S.records.filter(r=>r.vid===v.id&&r.fuel===f));
-      if(x.km&&x.kmq){const e=x.km/x.kmq;h+=`<div class="tip">${FUEL[f].e} ${FUEL[f].n}: ${num(e)} km/${FUEL[f].u} · autonomia com ${el?'bateria':'tanque'} cheio ≈ <b>${num(e*cap,0)} km</b></div>`}
+      const x=aggC(CY.filter(c=>c.vid===v.id&&c.fuel===f));
+      if(x.km&&x.kQty){const e=x.km/x.kQty;h+=`<div class="tip">${FUEL[f].e} ${FUEL[f].n}: ${num(e)} km/${FUEL[f].u} · autonomia com ${el?'bateria':'tanque'} cheio ≈ <b>${num(e*cap,0)} km</b></div>`}
     });
     $('#vinfo').innerHTML=h;vc.classList.remove('hide');
   }else vc.classList.add('hide');
 
-  const l=filtered(),a=agg(l),days=new Set(l.map(r=>r.date)).size;
+  const l=filtered(),a=agg(l),days=new Set(l.map(r=>r.date)).size,cl=cyclesOf(l),ac=aggC(cl);
   const kwh=l.filter(r=>r.fuel==='eletrico');const ak=agg(kwh);
-  const k=[['Total gasto',brl(a.total)],['Km rodados',num(a.km,0)+' km'],
-    ['Custo por km',a.kmc&&a.km?brl(a.kmc/a.km):'—'],['Abastecimentos/recargas',a.n],
+  const k=[['Pago nas recargas',brl(a.total)],['Km rodados',num(a.km,0)+' km'],
+    ['Custo do que foi consumido',ac.n?brl(ac.cost):'—'],['Custo por km (consumido)',ac.km?brl(ac.kCost/ac.km):'—'],['Abastecimentos/recargas',a.n],
     ['Média por dia c/ gasto',days?brl(a.total/days):'—'],['Tempo total de recarga',a.chg?fmtMin(a.chg):'—'],
     ['Média de km por recarga',(()=>{const w=l.filter(r=>r.km>0).length;return w?num(a.km/w,0)+' km':'—'})()],['Custo médio por recarga',a.n?brl(a.total/a.n):'—']];
   if(ak.n)k.push(['Energia carregada',num(ak.qty)+' kWh']);
   $('#kpis').innerHTML=k.map(([n,v])=>`<div class="kpi"><b>${v}</b><span>${n}</span></div>`).join('');
   let h='';
   Object.keys(FUEL).forEach(key=>{
-    const x=agg(l.filter(r=>r.fuel===key));if(!x.n)return;
+    const x=agg(l.filter(r=>r.fuel===key)),xc=aggC(cl.filter(c=>c.fuel===key));if(!x.n)return;
     const f=FUEL[key],pct=a.total?x.total/a.total*100:0;
     h+=`<div><span class="tag" style="background:${f.c}">${f.n}</span> <b>${brl(x.total)}</b> <span class="mut">(${num(pct,0)}%)</span>
      <div class="bar"><i style="width:${pct}%;background:${f.c}"></i></div>
      <div class="mut" style="margin:-6px 0 12px">${num(x.qty)} ${f.u} · preço médio ${brl(x.total/x.qty)}/${f.u}
-     ${x.km&&x.kmq?`<br>${num(x.km,0)} km · ${num(x.km/x.kmq)} km/${f.u} · ${brl(x.kmc/x.km)}/km`:''}
+     ${xc.n?`<br>Consumido: ${num(xc.qty)} ${f.u} · ${brl(xc.cost)}`:''}
+     ${xc.km?`<br>${num(xc.km,0)} km rodados · ${num(xc.km/xc.kQty)} km/${f.u} · ${brl(xc.kCost/xc.km)}/km`:''}
      ${x.chg?`<br>Recarga: ${fmtMin(x.chg)} (média ${fmtMin(Math.round(x.chg/x.n))})`:''}</div></div>`;
   });
   $('#byFuel').innerHTML=h||'<p class="mut">Sem dados no período.</p>';
@@ -579,23 +597,32 @@ function renderSum(){
     c+=`<p>Último preço: gasolina <b>${brl(g.price)}</b> · etanol <b>${brl(e.price)}</b><br>Relação etanol/gasolina: <b>${num(r*100,1)}%</b></p>
     <div class="tip">${r<=0.7?'✅ Etanol compensa (regra dos 70%).':'⛽ Gasolina compensa (etanol acima de 70%).'}</div>`;
   }else c+='<p class="mut">Registre gasolina e etanol para comparar preços.</p>';
-  const ag=agg(s.filter(r=>r.fuel==='gasolina')),ae=agg(s.filter(r=>r.fuel==='etanol'));
+  const cs=cyclesOf(s),ag=aggC(cs.filter(c=>c.fuel==='gasolina')),ae=aggC(cs.filter(c=>c.fuel==='etanol'));
   if(ag.km&&ae.km){
-    const cg=ag.kmc/ag.km,ce=ae.kmc/ae.km;
+    const cg=ag.kCost/ag.km,ce=ae.kCost/ae.km;
     c+=`<p class="mut">Custo real por km (seus dados): gasolina ${brl(cg)} · etanol ${brl(ce)}</p>
     <div class="tip">${ce<cg?'🌽 Etanol está mais barato por km no seu uso.':'⛽ Gasolina está mais barata por km no seu uso.'}</div>`;
   }
   $('#cmp').innerHTML=c;
-  // relatório por recarga
-  const rows=[...l].sort((x,y)=>y.date.localeCompare(x.date)||(y.ts||0)-(x.ts||0)),all=S.active==='all';
-  let t='<thead><tr><th>Data</th>'+(all?'<th>Veículo</th>':'')+'<th>Tipo</th><th>Qtd</th><th>Custo</th><th>Km</th><th>R$/km</th><th>km/un.</th></tr></thead><tbody>';
-  rows.forEach(r=>{
-    const f=FUEL[r.fuel],eff=(r.fuel==='eletrico'&&CM[r.id]>0)?CM[r.id]:r.qty;
-    t+=`<tr><td>${fmtDate(r.date).slice(0,6)+r.date.slice(2,4)}</td>${all?`<td>${esc(vLabel(vById(r.vid)))}</td>`:''}<td>${f.e}</td><td>${num(r.qty)} ${f.u}</td><td>${brl(r.total)}</td><td>${r.km?num(r.km,0):'—'}</td><td>${r.km?brl(r.total/r.km):'—'}</td><td>${r.km&&eff?num(r.km/eff):'—'}</td></tr>`;
+  // relatório por ciclo de consumo
+  const all=S.active==='all',d5=x=>x.slice(8,10)+'/'+x.slice(5,7);
+  const cls=[...cl].sort((x,y)=>y.r.date.localeCompare(x.r.date)||(y.r.ts||0)-(x.r.ts||0));
+  const units=new Set(cls.map(c=>FUEL[c.fuel].u)),u1=units.size===1?[...units][0]:'';
+  let t='<thead><tr><th>Ciclo</th>'+(all?'<th>Veículo</th>':'')+'<th>Nível</th><th>Consumido</th><th>Custo</th><th>Km</th><th>R$/km</th><th>km/un.</th></tr></thead><tbody>';
+  cls.forEach(c=>{
+    const f=FUEL[c.fuel];
+    t+=`<tr><td>${d5(c.p.date)}→${d5(c.r.date)}</td>${all?`<td>${esc(vLabel(vById(c.vid)))}</td>`:''}<td>${c.est?'≈':num(c.p.lvA,0)+'→'+num(c.r.lvB,0)+'%'}</td><td>${c.est?'≈ ':''}${num(c.qty)} ${f.u}</td><td>${brl(c.cost)}</td><td>${c.km?num(c.km,0):'—'}</td><td>${c.km?brl(c.cost/c.km):'—'}</td><td>${c.km&&c.qty?num(c.km/c.qty):'—'}</td></tr>`;
   });
-  t+=`</tbody><tfoot><tr><td>Total</td>${all?'<td></td>':''}<td></td><td></td><td>${brl(a.total)}</td><td>${num(a.km,0)}</td><td>${a.km?brl(a.kmc/a.km):'—'}</td><td></td></tr></tfoot>`;
-  $('#rep').innerHTML=rows.length?t:'';
-  $('#repEmpty').classList.toggle('hide',!!rows.length);
+  t+=`</tbody><tfoot><tr><td>Total</td>${all?'<td></td>':''}<td></td><td>${u1?num(ac.qty)+' '+u1:''}</td><td>${brl(ac.cost)}</td><td>${num(ac.km,0)}</td><td>${ac.km?brl(ac.kCost/ac.km):'—'}</td><td>${ac.km&&u1?num(ac.km/ac.kQty):''}</td></tr></tfoot>`;
+  $('#rep').innerHTML=cls.length?t:'';
+  $('#repEmpty').classList.toggle('hide',!!cls.length);
+  // ciclos em aberto (última recarga de cada veículo ainda sem a próxima)
+  const lastBy={};
+  [...s].sort((x,y)=>x.date.localeCompare(y.date)||(x.ts||0)-(y.ts||0)).forEach(r=>{lastBy[r.vid+'|'+(r.fuel==='eletrico'?'e':'c')]=r});
+  const open=Object.values(lastBy).filter(r=>r.lvA!=null).map(r=>`${esc(vLabel(vById(r.vid)))}: saiu de ${num(r.lvA,0)}% em ${fmtDate(r.date)}`);
+  $('#repNote').innerHTML='Cada linha é um ciclo: do nível em que uma recarga terminou até o nível em que a próxima começou. Consumido = diferença de % × capacidade. Custo = consumido × preço da recarga anterior. Km = rodados no ciclo.'
+    +(open.length?'<br>Ciclo em aberto (fecha na próxima recarga): '+open.join(' · ')+'.':'')
+    +(ac.est?`<br>≈ ${ac.est} ciclo(s) sem níveis (%) estimado(s) pelo que foi abastecido. Informe o nível antes/depois para ficar exato.`:'');
 }
 
 // ---- veículos
@@ -708,6 +735,7 @@ function finishPend(id){
   const m=Math.max(0,Math.round((Date.now()-p.start)/60000));
   $('#ch').value=Math.floor(m/60);$('#cm').value=m%60;
   $('#ctype').value=p.ctype||'';$('#note').value=p.note||'';
+  $('#odo').value=p.odo||'';$('#km').value=p.km||'';
   $('#formTitle').textContent='Finalizar recarga';$('#save').textContent='Finalizar e salvar';
   $('#cancel').classList.remove('hide');$('#startBox').classList.add('hide');
   lvlCalc();$('#la').focus();
@@ -726,7 +754,7 @@ $('#startBtn').onclick=()=>{
   }
   const d=$('#date').value||todayISO(),t=$('#stime').value;
   const ts=t?new Date(d+'T'+t).getTime():(d===todayISO()?Date.now():new Date(d+'T12:00').getTime());
-  S.pending.push({id:uid(),vid:v.id,start:ts,lvB:lb,ctype:$('#ctype').value,note:$('#note').value.trim()});
+  S.pending.push({id:uid(),vid:v.id,start:ts,lvB:lb,ctype:$('#ctype').value,note:$('#note').value.trim(),odo:val('#odo')||0,km:val('#km')||0});
   persist();resetForm();renderPend();
   const b=$('#startBtn');b.textContent='✓ Recarga iniciada! Finalize depois';setTimeout(()=>b.textContent='▶ Iniciar recarga e finalizar depois',2500);
 };
