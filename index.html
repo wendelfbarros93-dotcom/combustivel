@@ -78,9 +78,22 @@ nav button span{display:block;font-size:20px}
 .tbl th:first-child,.tbl td:first-child{text-align:left}
 .tbl thead th{color:var(--mut);font-weight:600;border-top:0}
 .tbl tfoot td{font-weight:700;background:var(--bg)}
+#gate{position:fixed;inset:0;z-index:100;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:24px}
+.gbox{max-width:420px;width:100%}
+.gbox h2{font-size:20px}
+.gbox p{color:var(--mut);font-size:14px;line-height:1.5}
 </style>
 </head>
 <body>
+<div id="gate"><div class="gbox">
+ <h2>⛽ Controle de Combustível</h2>
+ <p id="gateMsg">Verificando acesso…</p>
+ <div id="gateForm" class="hide">
+  <label for="gateIn">Link de acesso</label>
+  <input id="gateIn" placeholder="Cole aqui o link que você recebeu" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <button class="btn" id="gateBtn">Entrar</button>
+ </div>
+</div></div>
 <header>
  <b>⛽ Combustível</b>
  <select id="vsel" aria-label="Veículo"></select>
@@ -190,6 +203,7 @@ nav button span{display:block;font-size:20px}
   <button class="btn sec" id="imp">Importar backup</button>
   <input type="file" id="file" accept=".json" class="hide">
   <p class="mut">Os dados ficam salvos apenas neste aparelho. Faça backup de vez em quando.</p>
+  <p class="mut" id="licInfo"></p>
  </div>
 </section>
 
@@ -764,6 +778,57 @@ setInterval(renderPend,30000);
 // ---- início
 renderVsel();renderFv();vTypeUI();
 if(!S.vehicles.length){show('veh')}else{resetForm();CM=consMap();renderRecent();renderPend()}
+
+// ---- Acesso por convite (link individual assinado)
+(function(){
+  const LK='combustivel_acesso',PUB={"kty": "EC", "crv": "P-256", "x": "9S_s8nuLyowb7xyhLFu0JAzkM25gy5cjKhhhMU6kXv8", "y": "AfyXnIUn_TiPHsHpSo2doxpDM1YybsLaAZs7Qy37dJg"};
+  const G=$('#gate'),msg=$('#gateMsg'),form=$('#gateForm');
+  const b64u=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/').padEnd(Math.ceil(s.length/4)*4,'=')),c=>c.charCodeAt(0));
+  async function check(t){
+    try{
+      const [pl,sig]=String(t).trim().split('.');
+      const key=await crypto.subtle.importKey('jwk',PUB,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);
+      const ok=await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,b64u(sig),new TextEncoder().encode(pl));
+      if(!ok)return null;
+      const j=JSON.parse(new TextDecoder().decode(b64u(pl)));
+      return j&&j.id?j:null;
+    }catch(e){return null}
+  }
+  const fromText=x=>{const m=String(x).match(/[#&]?k=([^&\s]+)/);return m?decodeURIComponent(m[1]):String(x).trim()};
+  const store=t=>{try{localStorage.setItem(LK,t)}catch(e){}};
+  const drop=()=>{try{localStorage.removeItem(LK)}catch(e){}};
+  function lock(text){
+    msg.textContent=text;form.classList.remove('hide');
+    if(!G.isConnected)document.body.prepend(G);
+  }
+  async function revoked(l){
+    try{
+      const r=await fetch('revoked.json',{cache:'no-store'});
+      if(!r.ok)return false;
+      const j=await r.json();
+      return Array.isArray(j.revoked)&&j.revoked.includes(l.id);
+    }catch(e){return false} // sem internet: mantém o acesso
+  }
+  async function open(t,fresh){
+    const l=await check(t);
+    if(!l){lock(fresh?'Esse link não é válido. Confira se copiou inteiro.':'Acesso por convite. Abra o link que você recebeu ou cole-o abaixo.');return false}
+    if(await revoked(l)){drop();lock('Seu acesso foi encerrado. Fale com quem enviou o convite.');return false}
+    store(t);G.remove();
+    const li=$('#licInfo');if(li)li.textContent='Acesso liberado para '+(l.n||l.id)+'. Este convite é pessoal e não deve ser compartilhado.';
+    return true;
+  }
+  $('#gateBtn').onclick=()=>{const t=fromText($('#gateIn').value);if(t)open(t,true)};
+  function fromHash(){
+    const h=location.hash.match(/[#&]k=([^&]+)/);
+    if(!h)return null;
+    try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+    return decodeURIComponent(h[1]);
+  }
+  window.addEventListener('hashchange',()=>{const t=fromHash();if(t)open(t,true)});
+  let tok=fromHash(),viaLink=!!tok;
+  if(!tok){try{tok=localStorage.getItem(LK)}catch(e){}}
+  if(tok)open(tok,viaLink);else lock('Acesso por convite. Abra o link que você recebeu ou cole-o abaixo.');
+})();
 
 // ---- PWA: funcionamento offline
 if('serviceWorker' in navigator && location.protocol.startsWith('http')){
