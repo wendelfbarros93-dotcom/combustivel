@@ -146,6 +146,7 @@ nav button span{display:block;font-size:20px}
    </div>
    <label>Tipo de carregador</label>
    <select id="ctype"><option value="">—</option><option>Residencial (AC)</option><option>Wallbox (AC)</option><option>Público AC</option><option>Rápido DC</option></select>
+   <label style="display:flex;gap:8px;align-items:flex-start;color:var(--tx);font-size:13px;margin-top:12px"><input type="checkbox" id="meter" style="width:auto;margin-top:2px"><span>kWh e valor vêm do carregador (carga rápida). Não calcular pelo %, porque parte da energia é perdida para resfriar a bateria.</span></label>
   </div>
   <label>Observação (opcional)</label>
   <input id="note" placeholder="Posto, trajeto...">
@@ -299,6 +300,17 @@ cur.setDate(1);
 // consumido = (nível final da anterior - nível inicial da próxima) x capacidade
 // custo = consumido x preço da recarga anterior (a energia que estava no veículo)
 // km = rodados entre as duas recargas (campo km, ou diferença de hodômetro)
+function storedKwh(r){
+  const v=vById(r.vid),cap=v&&(r.fuel==='eletrico'?v.bat:v.tank);
+  return cap&&r.lvB!=null&&r.lvA!=null&&r.lvA>r.lvB?(r.lvA-r.lvB)/100*cap:0;
+}
+// preço por kWh que de fato chegou à bateria (nas cargas pelo carregador inclui a perda de resfriamento)
+function effPrice(r){const st=r.meter?storedKwh(r):0;return st>0?r.total/st:r.price}
+function lossLine(l){
+  let b=0,st=0;
+  l.forEach(r=>{if(r.meter){const x=storedKwh(r);if(x>0&&r.qty>x){b+=r.qty;st+=x}}});
+  return b?`<br>Perda média nas cargas pelo carregador: ${num((b-st)/b*100,1)}% (${num(b-st)} kWh pagos que não chegaram à bateria)`:'';
+}
 let CY=[];
 function consMap(){
   const m={},g={};CY=[];
@@ -311,7 +323,7 @@ function consMap(){
       const km=r.km>0?r.km:(r.odo>0&&p.odo>0&&r.odo>p.odo?r.odo-p.odo:0);
       let c=null;
       if(cap&&p.lvA!=null&&r.lvB!=null){
-        if(p.lvA>=r.lvB){const q=(p.lvA-r.lvB)/100*cap;c={qty:q,cost:q*p.price,pct:p.lvA-r.lvB,est:false,fuel:p.fuel}}
+        if(p.lvA>=r.lvB){const q=(p.lvA-r.lvB)/100*cap;c={qty:q,cost:q*effPrice(p),pct:p.lvA-r.lvB,est:false,fuel:p.fuel}}
       }else if(km>0&&r.qty>0){
         c={qty:r.qty,cost:r.total,pct:null,est:true,fuel:r.fuel}; // sem níveis (%): estimado pelo que foi abastecido
       }
@@ -397,15 +409,21 @@ $('#lb').oninput=$('#la').oninput=lvlCalc;
 
 function recalcTotal(){
   const q=val('#qty'),p=val('#price'),t=val('#total');
+  if($('#meter').checked&&q&&t){$('#price').value=(t/q).toFixed(3);return}
   if(q&&p)$('#total').value=(q*p).toFixed(2);else if(q&&t)$('#price').value=(t/q).toFixed(3);
 }
-$('#qty').oninput=()=>{recalcTotal();checkCap()};
-$('#price').oninput=recalcTotal;
+$('#qty').oninput=()=>{recalcTotal();checkCap();if($('#meter').checked)lvlCalc()};
+$('#price').oninput=()=>{
+  if($('#meter').checked&&val('#qty')&&val('#price'))$('#total').value=(val('#qty')*val('#price')).toFixed(2);
+  else recalcTotal();
+};
+$('#ctype').onchange=()=>{$('#meter').checked=($('#ctype').value==='Rápido DC');lvlCalc();checkCap()};
+$('#meter').onchange=()=>{recalcTotal();lvlCalc();checkCap()};
 $('#total').oninput=()=>{const q=val('#qty'),t=val('#total');if(q&&t)$('#price').value=(t/q).toFixed(3)};
 
 function checkCap(){
   const cap=capacity(),q=val('#qty'),w=$('#qtyWarn');
-  const over=cap&&q>cap*1.02;
+  const over=cap&&q>cap*($('#meter').checked?1.3:1.02);
   w.classList.toggle('hide',!over);
   if(over)w.textContent=`Atenção: ${num(q)} ${FUEL[fuel].u} é maior que a capacidade (${num(cap,1)} ${FUEL[fuel].u}).`;
 }
@@ -424,15 +442,22 @@ function lvlCalc(){
       const d=a-b;
       if(d<=0)msg='O nível final precisa ser maior que o inicial.';
       else{
-        const q=+(d/100*cap).toFixed(2);$('#qty').value=q;recalcTotal();checkCap();
-        msg=(fuel==='eletrico'?'🔋 Carregado: ':'⛽ Abastecido: ')+`${num(q)} ${u} (${num(d,0)}% de ${num(cap,1)} ${u})`;
+        const q=+(d/100*cap).toFixed(2);
+        if($('#meter').checked){
+          const bill=val('#qty');
+          msg=`🔋 Chegou à bateria ≈ ${num(q)} kWh (${num(d,0)}% de ${num(cap,1)} kWh)`+(bill>0?(bill>q?`\n⚡ Carregador: ${num(bill)} kWh · perda ≈ ${num(bill-q)} kWh (${num((bill-q)/bill*100,1)}%)`:'\n⚡ O carregador marcou menos do que o % indica. Confira os valores.'):'\nInforme abaixo os kWh que o carregador marcou.');
+          checkCap();
+        }else{
+          $('#qty').value=q;recalcTotal();checkCap();
+          msg=(fuel==='eletrico'?'🔋 Carregado: ':'⛽ Abastecido: ')+`${num(q)} ${u} (${num(d,0)}% de ${num(cap,1)} ${u})`;
+        }
       }
     }
     const p=prevRecord();
     if(p&&!isNaN(b)&&p.lvA>=b){
       const c=(p.lvA-b)/100*cap;
       const km=val('#km');
-      msg+=(msg?'\n':'')+`📉 Consumido desde a última recarga: ${num(c)} ${u} (${num(p.lvA-b,0)}%) · ${brl(c*p.price)}`+(km>0&&c>0?`\n🛣 ${num(km/c)} km/${u} · ${brl(c*p.price/km)}/km`:'');
+      msg+=(msg?'\n':'')+`📉 Consumido desde a última recarga: ${num(c)} ${u} (${num(p.lvA-b,0)}%) · ${brl(c*effPrice(p))}`+(km>0&&c>0?`\n🛣 ${num(km/c)} km/${u} · ${brl(c*effPrice(p)/km)}/km`:'');
     }
   }
   $('#lvlRes').style.whiteSpace='pre-line';$('#lvlRes').textContent=msg;
@@ -457,7 +482,7 @@ $('#km').addEventListener('input',lvlCalc);
 function resetForm(date){
   editId=null;finishId=null;
   ['#qty','#price','#total','#km','#ch','#cm','#note','#lb','#la','#odo','#stime'].forEach(i=>$(i).value='');
-  $('#ctype').value='';$('#date').value=date||todayISO();
+  $('#ctype').value='';$('#meter').checked=false;$('#date').value=date||todayISO();
   $('#formTitle').textContent='Novo abastecimento / recarga';
   $('#cancel').classList.add('hide');$('#save').textContent='Salvar';
   renderFv();renderFuelBtns();setFuel(fuel,true);
@@ -476,12 +501,12 @@ $('#save').onclick=()=>{
     if(isNaN(lvB)||isNaN(lvA)||lvA<=lvB||lvB<0||lvA>100)return alert('Informe níveis válidos (antes menor que depois, entre 0 e 100%).');
   }
   const cap=capacity();
-  if(cap&&q>cap*1.02&&!confirm(`A quantidade (${num(q)}) passa da capacidade (${num(cap,1)}). Salvar mesmo assim?`))return;
+  if(cap&&q>cap*($('#meter').checked?1.3:1.02)&&!confirm(`A quantidade (${num(q)}) passa da capacidade (${num(cap,1)}). Salvar mesmo assim?`))return;
   const old=editId&&S.records.find(x=>x.id===editId);
   const pend=finishId&&S.pending.find(x=>x.id===finishId);
   const rec={id:editId||uid(),vid:v.id,date:$('#date').value,fuel,qty:q,price:p||t/q,total:t,km:val('#km'),odo:val('#odo')||0,
     chargeMin:fuel==='eletrico'?(val('#ch')*60+val('#cm')):0,ctype:fuel==='eletrico'?$('#ctype').value:'',
-    note:$('#note').value.trim(),lvB,lvA,ts:pend?pend.start:(old?old.ts:Date.now())};
+    note:$('#note').value.trim(),lvB,lvA,meter:fuel==='eletrico'&&$('#meter').checked,ts:pend?pend.start:(old?old.ts:Date.now())};
   if(editId)S.records=S.records.map(x=>x.id===editId?rec:x);else S.records.push(rec);
   if(pend)S.pending=S.pending.filter(x=>x.id!==finishId);
   persist();selDay=rec.date;
@@ -496,7 +521,7 @@ function edit(id){
   $('#date').value=r.date;$('#qty').value=r.qty;$('#price').value=(+r.price).toFixed(3);
   $('#total').value=(+r.total).toFixed(2);$('#km').value=r.km||'';
   $('#ch').value=r.chargeMin?Math.floor(r.chargeMin/60):'';$('#cm').value=r.chargeMin?r.chargeMin%60:'';
-  $('#ctype').value=r.ctype||'';$('#note').value=r.note||'';$('#odo').value=r.odo||'';
+  $('#ctype').value=r.ctype||'';$('#note').value=r.note||'';$('#odo').value=r.odo||'';$('#meter').checked=!!r.meter;
   if(r.lvB!=null){$('#mode').value='lvl';$('#lb').value=r.lvB;$('#la').value=r.lvA}else $('#mode').value='qty';
   applyMode();
   $('#formTitle').textContent='Editar registro';$('#save').textContent='Atualizar';
@@ -515,6 +540,7 @@ function itemHTML(r,showDate){
   if(r.lvB!=null)extra.push(`${num(r.lvB,0)}% → ${num(r.lvA,0)}%`);
   if(r.km)extra.push(num(r.km,1)+' km');
   if(r.odo)extra.push('hod. '+num(r.odo,0)+' km');
+  if(r.meter){extra.push('kWh do carregador');const st=storedKwh(r);if(st>0&&r.qty>st)extra.push(`perda ≈ ${num((r.qty-st)/r.qty*100,0)}%`)}
   const c=CM[r.id];
   if(c){extra.push(`${c.est?'≈ ':''}consumiu ${num(c.qty)} ${u} (${brl(c.cost)}) desde a recarga anterior`);if(c.km>0&&c.qty>0)extra.push(num(c.km/c.qty)+` km/${u}`)}
   if(r.chargeMin)extra.push('⏱ '+fmtMin(r.chargeMin));
@@ -600,6 +626,7 @@ function renderSum(){
      <div class="mut" style="margin:-6px 0 12px">${num(x.qty)} ${f.u} · preço médio ${brl(x.total/x.qty)}/${f.u}
      ${xc.n?`<br>Consumido: ${num(xc.qty)} ${f.u} · ${brl(xc.cost)}`:''}
      ${xc.km?`<br>${num(xc.km,0)} km rodados · ${num(xc.km/xc.kQty)} km/${f.u} · ${brl(xc.kCost/xc.km)}/km`:''}
+     ${key==='eletrico'?lossLine(l):''}
      ${x.chg?`<br>Recarga: ${fmtMin(x.chg)} (média ${fmtMin(Math.round(x.chg/x.n))})`:''}</div></div>`;
   });
   $('#byFuel').innerHTML=h||'<p class="mut">Sem dados no período.</p>';
@@ -634,7 +661,7 @@ function renderSum(){
   const lastBy={};
   [...s].sort((x,y)=>x.date.localeCompare(y.date)||(x.ts||0)-(y.ts||0)).forEach(r=>{lastBy[r.vid+'|'+(r.fuel==='eletrico'?'e':'c')]=r});
   const open=Object.values(lastBy).filter(r=>r.lvA!=null).map(r=>`${esc(vLabel(vById(r.vid)))}: saiu de ${num(r.lvA,0)}% em ${fmtDate(r.date)}`);
-  $('#repNote').innerHTML='Cada linha é um ciclo: do nível em que uma recarga terminou até o nível em que a próxima começou. Consumido = diferença de % × capacidade. Custo = consumido × preço da recarga anterior. Km = rodados no ciclo.'
+  $('#repNote').innerHTML='Cada linha é um ciclo: do nível em que uma recarga terminou até o nível em que a próxima começou. Consumido = diferença de % × capacidade. Custo = consumido × preço da recarga anterior (nas cargas rápidas o preço já inclui a perda de resfriamento). Km = rodados no ciclo.'
     +(open.length?'<br>Ciclo em aberto (fecha na próxima recarga): '+open.join(' · ')+'.':'')
     +(ac.est?`<br>≈ ${ac.est} ciclo(s) sem níveis (%) estimado(s) pelo que foi abastecido. Informe o nível antes/depois para ficar exato.`:'');
 }
@@ -749,7 +776,7 @@ function finishPend(id){
   const m=Math.max(0,Math.round((Date.now()-p.start)/60000));
   $('#ch').value=Math.floor(m/60);$('#cm').value=m%60;
   $('#ctype').value=p.ctype||'';$('#note').value=p.note||'';
-  $('#odo').value=p.odo||'';$('#km').value=p.km||'';
+  $('#odo').value=p.odo||'';$('#km').value=p.km||'';$('#meter').checked=($('#ctype').value==='Rápido DC');
   $('#formTitle').textContent='Finalizar recarga';$('#save').textContent='Finalizar e salvar';
   $('#cancel').classList.remove('hide');$('#startBox').classList.add('hide');
   lvlCalc();$('#la').focus();
